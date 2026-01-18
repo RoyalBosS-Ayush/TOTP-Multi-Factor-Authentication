@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>TOTP Verifier</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="bg-gray-100 min-h-screen flex items-center justify-center">
+
+    <div class="bg-white p-8 rounded-xl shadow-lg w-full max-w-md text-center">
+        <h2 class="text-2xl font-bold mb-2">OTP Verifier</h2>
+        <p class="text-sm text-gray-500 mb-6">Validates TOTP in the browser</p>
+
+        <input id="secret" type="text" value="MYDEMOSECRET"
+            class="w-full border rounded-lg px-4 py-2 mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            placeholder="Enter secret" />
+
+        <input id="userOtp" type="text"
+            class="w-full border rounded-lg px-4 py-2 mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            placeholder="Enter OTP" />
+
+        <button onclick="verify()"
+            class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg font-semibold transition">
+            Verify
+        </button>
+
+        <div id="result" class="mt-4 text-lg font-semibold"></div>
+    </div>
+
+    <script>
+        const TIME_STEP = 30;
+
+        function intToBytes(num) {
+            const buffer = new ArrayBuffer(8);
+            const view = new DataView(buffer);
+            view.setBigUint64(0, BigInt(num), false);
+            return new Uint8Array(buffer);
+        }
+
+        async function generateTOTP(secret, counter) {
+            const key = await crypto.subtle.importKey(
+                "raw",
+                new TextEncoder().encode(secret),
+                { name: "HMAC", hash: "SHA-1" },
+                false,
+                ["sign"]
+            );
+
+            const hmacBuffer = await crypto.subtle.sign("HMAC", key, intToBytes(counter));
+            const hmac = new Uint8Array(hmacBuffer);
+
+            // Dynamic truncation
+            const offset = hmac[hmac.length - 1] & 0x0f;
+            const binary =
+                ((hmac[offset] & 0x7f) << 24) |
+                ((hmac[offset + 1] & 0xff) << 16) |
+                ((hmac[offset + 2] & 0xff) << 8) |
+                (hmac[offset + 3] & 0xff);
+
+            const otp = binary % 1_000_000;
+            return otp.toString().padStart(6, "0");
+        }
+
+        async function verify() {
+            const secret = document.getElementById("secret").value;
+            const userOtp = document.getElementById("userOtp").value;
+            const resultEl = document.getElementById("result");
+
+            const epoch = Math.floor(Date.now() / 1000);
+            const counter = Math.floor(epoch / TIME_STEP);
+
+            const validOtps = await Promise.all([
+                generateTOTP(secret, counter),
+                // // Allow small clock drift: previous, current, next
+                // generateTOTP(secret, counter - 1),
+                // generateTOTP(secret, counter + 1),
+            ]);
+
+            if (validOtps.includes(userOtp)) {
+                resultEl.textContent = "✅ OTP is valid";
+                resultEl.className = "mt-4 text-lg font-semibold text-green-600";
+            } else {
+                resultEl.textContent = "❌ Invalid OTP";
+                resultEl.className = "mt-4 text-lg font-semibold text-red-600";
+            }
+        }
+    </script>
+</body>
+
+</html>

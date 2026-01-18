@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>TOTP Generator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+
+<body class="bg-gray-100 min-h-screen flex items-center justify-center">
+
+    <div class="bg-white p-8 rounded-xl shadow-lg w-full max-w-md text-center">
+        <h2 class="text-2xl font-bold mb-2">OTP Generator</h2>
+        <p class="text-sm text-gray-500 mb-6">Frontend-only TOTP demo</p>
+
+        <input id="secret" type="text" value="MYDEMOSECRET"
+            class="w-full border rounded-lg px-4 py-2 mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            placeholder="Enter secret" />
+
+        <div id="otp" class="text-4xl font-mono font-bold tracking-widest my-6 text-blue-600">
+            ------
+        </div>
+
+        <div id="timer" class="text-gray-600">
+            Expires in: --s
+        </div>
+    </div>
+
+    <script>
+        const TIME_STEP = 30;
+
+        function intToBytes(num) {
+            const buffer = new ArrayBuffer(8);
+            const view = new DataView(buffer);
+            view.setBigUint64(0, BigInt(num), false);
+            return new Uint8Array(buffer);
+        }
+
+        async function generateTOTP(secret) {
+            const epoch = Math.floor(Date.now() / 1000);
+            const counter = Math.floor(epoch / TIME_STEP);
+
+            const key = await crypto.subtle.importKey(
+                "raw",
+                new TextEncoder().encode(secret),
+                { name: "HMAC", hash: "SHA-1" },
+                false,
+                ["sign"]
+            );
+
+            const hmacBuffer = await crypto.subtle.sign("HMAC", key, intToBytes(counter));
+            const hmac = new Uint8Array(hmacBuffer);
+
+            // Dynamic truncation
+            const offset = hmac[hmac.length - 1] & 0x0f;
+            const binary =
+                ((hmac[offset] & 0x7f) << 24) |
+                ((hmac[offset + 1] & 0xff) << 16) |
+                ((hmac[offset + 2] & 0xff) << 8) |
+                (hmac[offset + 3] & 0xff);
+
+            const otp = binary % 1_000_000;
+            return otp.toString().padStart(6, "0");
+        }
+
+        async function update() {
+            const secret = document.getElementById("secret").value;
+            const otpEl = document.getElementById("otp");
+            const timerEl = document.getElementById("timer");
+
+            const epoch = Math.floor(Date.now() / 1000);
+            const remaining = TIME_STEP - (epoch % TIME_STEP);
+
+            const otp = await generateTOTP(secret);
+            if (otpEl.textContent !== otp) {
+                otpEl.textContent = otp;
+            }
+            timerEl.textContent = `Expires in: ${remaining}s`;
+        }
+
+        setInterval(update, 1000);
+        update();
+    </script>
+</body>
+
+</html>
